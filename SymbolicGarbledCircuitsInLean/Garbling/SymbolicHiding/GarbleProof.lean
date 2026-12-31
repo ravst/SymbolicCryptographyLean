@@ -253,7 +253,7 @@ def keyRecoveryOnGbEntry (b1 b2 : Bool) (nl nr : ℕ) (kh : Expression Shape.Key
 
 
 
-def gb_lemma :
+def gb_lemma_next_wire :
   forall
     {input output : WireBundle} (c : Circuit input output) (inlbl : labelType input) (i : ℕ)
     (m : ℕ) (keys : Finset (Expression Shape.KeyS)) (f : ℕ -> Bool),
@@ -407,7 +407,7 @@ def gb_lemma :
           · rw [← this]
             apply asEval
 
-def gb_lemma2
+def gb_lemma
     {input output : WireBundle} (c : Circuit input output) (inlbl : labelType input) (i : ℕ)
     (keys : Finset (Expression Shape.KeyS)) (f : ℕ -> Bool) garbled:
    (garbled =  (gb c inlbl i).1) ->
@@ -445,7 +445,7 @@ def gb_lemma2
         if ML : i+m=l then
           subst ML
           rw [E1]
-          apply gb_lemma <;> try assumption
+          apply gb_lemma_next_wire <;> try assumption
           · have : i1 = (gb c inlbl i).2.2 := by assumption
             rw [<-this]
             omega
@@ -474,6 +474,14 @@ def input2f :  {inputBundle : WireBundle} -> (input : bundleBool inputBundle) ->
 | (_, _), (b1, b2), f, i =>
   let (f', i') := input2f b1 f i
   input2f b2 f' i'
+
+/-- Explicit recoverable keys of a real garbling (Figure 14). -/
+def realKeys {input output : WireBundle} (c : Circuit input output)
+    (x : bundleBool input) : Finset (Expression Shape.KeyS) :=
+  let (inputs, i) := makeLabelExp input 0
+  let (f, _) := input2f x (fun _ => false) 0
+  let (values, _, n) := evalTotal c inputs f i
+  (Finset.range n).image (fun j => makeKey j (values j))
 
 def makeLabeExp_i_monotone (inputBundle : WireBundle)  (i : ℕ) :
   i <= (makeLabelExp inputBundle i).2 := by
@@ -797,7 +805,7 @@ def finalLemma : forall
           assumption
         · omega)
       have : keysAs (keys) f3 0 ifi := by
-        apply gb_lemma2 c inlbl im keys f2 <;> try assumption
+        apply gb_lemma c inlbl im keys f2 <;> try assumption
         · rfl
         · rw [HevalTotal]
         · have X := makeLabelExpSpec input 0
@@ -815,3 +823,18 @@ def finalLemma : forall
       apply this <;> try omega
     · omega
     · omega
+
+/-- Every key-recovery fixpoint of the real garbling is the explicit set in Figure 14. -/
+theorem realKeysOfFixpoint {input output : WireBundle} (c : Circuit input output)
+    (x : bundleBool input) (keys : Finset (Expression Shape.KeyS))
+    (hfix : keyRecovery (Garble c x) keys = keys) :
+    keys = realKeys c x := by
+  have h := finalLemma c x keys (fun _ => false)
+    (by simpa only [GarbleExprNoProjection] using hfix)
+  exact keysEqImage h.1 h.2
+
+/-- The real-garbling key formula stated in Section 3.4.1. -/
+theorem adversaryKeysGarble {input output : WireBundle} (c : Circuit input output)
+    (x : bundleBool input) :
+    adversaryKeys (Garble c x) = realKeys c x :=
+  realKeysOfFixpoint c x _ (adversaryKeysIsFix _)

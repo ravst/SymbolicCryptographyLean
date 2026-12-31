@@ -9,6 +9,22 @@ import SymbolicGarbledCircuitsInLean.Garbling.SymbolicHiding.GarbleHole
 -- Simulator that takes a garbled cicuit, its output (but not the input@)
 -- and outputs a cryptographic expression symIndistinguishable from the garbled circuit.
 
+/-- The simulated NAND table uses the false output token in every row (Figure 7). -/
+def simulateNand (l r h : ℕ) :=
+  let row := fun x y => nandRow l r x y (makeEntryForWire h false)
+  nandTable l r (row false false) (row false true) (row true false) (row true true)
+
+@[simp]
+lemma simulateNand_eq (l r h : ℕ) :
+    simulateNand l r h =
+      Expression.Perm (Expression.BitE (BitExpr.VarB l))
+        (Expression.Perm (Expression.BitE (BitExpr.VarB r))
+          (gb_entry (makeKey l false) (makeKey r false) (Expression.VarK (makeKeyLabel h false)) (BitExpr.VarB h))
+          (gb_entry (makeKey l false) (makeKey r true) (Expression.VarK (makeKeyLabel h false)) (BitExpr.VarB h)))
+        (Expression.Perm (Expression.BitE (BitExpr.VarB r))
+          (gb_entry (makeKey l true) (makeKey r false) (Expression.VarK (makeKeyLabel h false)) (BitExpr.VarB h))
+          (gb_entry (makeKey l true) (makeKey r true) (Expression.VarK (makeKeyLabel h false)) (BitExpr.VarB h))) := rfl
+
 -- This correspond to the `gb` function from the `Garbling` module.
 def sim : {input output : WireBundle} ->  (c : Circuit input output)  -> (inlbl : labelType input) -> (i : ℕ) -> ((Expression (garbledShape c)) × (labelType output) × ℕ)
 | .(WireBundle.PairB _ _), .(WireBundle.PairB _ _), Circuit.SwapC _ _, (i1, i2), i => (Expression.Eps, (i2, i1), i)
@@ -24,17 +40,34 @@ def sim : {input output : WireBundle} ->  (c : Circuit input output)  -> (inlbl 
   let (c₂', b'', i2) := sim c2 b' i1
   (Expression.Pair c₁' c₂', b'', i2)
 | _, _, Circuit.NandC, (nl, nr), i =>
-  let h := i
-  let Bh := BitExpr.VarB h
-  let khf := Expression.VarK (makeKeyLabel h false)
-  let c00 := gb_entry (makeKey nl false) (makeKey nr false) khf Bh
-  let c01 := gb_entry (makeKey nl false) (makeKey nr true) khf Bh
-  let c10 := gb_entry (makeKey nl true) (makeKey nr false) khf Bh
-  let c11 := gb_entry (makeKey nl true) (makeKey nr true) khf Bh
-  let bl := Expression.BitE (BitExpr.VarB nl)
-  let br := Expression.BitE (BitExpr.VarB nr)
-  let c := Expression.Perm bl (Expression.Perm br c00 c01) (Expression.Perm br c10 c11)
-  (c, h, i+1)
+  (simulateNand nl nr i, i, i + 1)
+
+/-- Explicit recoverable keys of a simulated circuit (Figure 14). -/
+def simulatedKeys {input output : WireBundle} (c : Circuit input output) :
+    Finset (Expression Shape.KeyS) :=
+  let (inputs, i) := makeLabelExp input 0
+  let (_, _, n) := sim c inputs i
+  (Finset.range n).image (fun j => makeKey j false)
+
+/-- The simulated NAND adversary view (Figure 15). -/
+def simulateNandView (l r h : ℕ) :=
+  let row := fun a b => nandRowView l r a b false false (makeEntryForWire h false)
+  nandTable l r (row false false) (row false true) (row true false) (row true true)
+
+@[simp]
+lemma simulateNandView_eq (l r h : ℕ) :
+    simulateNandView l r h =
+      Expression.Perm (Expression.BitE (BitExpr.VarB l))
+        (Expression.Perm (Expression.BitE (BitExpr.VarB r))
+          (makeHoleEntry true true (makeKey l false) (makeKey r false)
+            (Expression.VarK (makeKeyLabel h false)) (BitExpr.VarB h))
+          (makeHoleEntry true false (makeKey l false) (makeKey r true)
+            (Expression.VarK (makeKeyLabel h false)) (BitExpr.VarB h)))
+        (Expression.Perm (Expression.BitE (BitExpr.VarB r))
+          (makeHoleEntry false true (makeKey l true) (makeKey r false)
+            (Expression.VarK (makeKeyLabel h false)) (BitExpr.VarB h))
+          (makeHoleEntry false false (makeKey l true) (makeKey r true)
+            (Expression.VarK (makeKeyLabel h false)) (BitExpr.VarB h))) := rfl
 
 
 def simHole : {input output : WireBundle} ->  (c : Circuit input output)  -> (inlbl : labelType input) -> (i : ℕ) -> ((Expression (garbledShape c)) × (labelType output) × ℕ)
@@ -51,24 +84,14 @@ def simHole : {input output : WireBundle} ->  (c : Circuit input output)  -> (in
   let (c₂', b'', i2) := simHole c2 b' i1
   (Expression.Pair c₁' c₂', b'', i2)
 | _, _, Circuit.NandC, (nl, nr), i =>
-  let h := i
-  let Bh := BitExpr.VarB h
-  let khf := Expression.VarK (makeKeyLabel h false)
-  let c00 := makeHoleEntry true true (makeKey nl false) (makeKey nr false) khf Bh
-  let c01 := makeHoleEntry true false (makeKey nl false) (makeKey nr true) khf Bh
-  let c10 := makeHoleEntry false true (makeKey nl true) (makeKey nr false) khf Bh
-  let c11 := makeHoleEntry false false (makeKey nl true) (makeKey nr true) khf Bh
-  let bl := Expression.BitE (BitExpr.VarB nl)
-  let br := Expression.BitE (BitExpr.VarB nr)
-  let c := Expression.Perm bl (Expression.Perm br c00 c01) (Expression.Perm br c10 c11)
-  (c, h, i+1)
+  (simulateNandView nl nr i, i, i + 1)
 
 
 def generateFalseInput : {bundle : WireBundle} -> labelType bundle -> bundleBool bundle
   | o, _n => false
   | (_, _), (l1, l2) => (generateFalseInput l1, generateFalseInput l2)
 
-  -- Now we simulate the input encoding. Since we dont have the input, we assume that everything is true.
+  -- Now we simulate the input encoding. Since we dont have the input, we encode every input as false.
   def sEnc {bundle : WireBundle} (input : labelType bundle) : encodedLabelType bundle := gEnc input (generateFalseInput input)
 
   -- Next, we show how to compute the output bundle, since the input bundle is

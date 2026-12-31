@@ -79,6 +79,27 @@ def pseudoFix (keys : Finset (Expression Shape.KeyS)) {shape : Shape} (exp : Exp
 def keysInRange (keys : Finset (Expression Shape.KeyS)) (i j : ℕ) :=
   keys.toSet ⊆ range i j
 
+/-- Convert the range/agreement characterization into an explicit finite set of keys. -/
+lemma keysEqImage {keys : Finset (Expression Shape.KeyS)} {f : ℕ → Bool} {n : ℕ}
+    (hRange : keysInRange keys 0 n) (hValues : keysAs keys f 0 n) :
+    keys = (Finset.range n).image (fun i => makeKey i (f i)) := by
+  ext k
+  constructor
+  · intro hk
+    have hIndex : getKeyIndex k < n := (hRange hk).2
+    have hk' : makeKey (getKeyIndex k) (getKeyTruth k) ∈ keys := by
+      rw [← getToMakeKey k]
+      exact hk
+    have hTruth : f (getKeyIndex k) = getKeyTruth k :=
+      (hValues (getKeyIndex k) (Nat.zero_le _) hIndex (getKeyTruth k)).mp hk'
+    apply Finset.mem_image.mpr
+    refine ⟨getKeyIndex k, Finset.mem_range.mpr hIndex, ?_⟩
+    rw [hTruth]
+    exact (getToMakeKey k).symm
+  · intro hk
+    obtain ⟨i, hi, rfl⟩ := Finset.mem_image.mp hk
+    exact (hValues i (Nat.zero_le _) (Finset.mem_range.mp hi) (f i)).mpr rfl
+
 def keyPartsUnionInRange (K₁ K₂ : Finset (Expression Shape.KeyS)) (i j : ℕ) :
   keysInRange K₁ i j -> keysInRange K₂ i j -> keysInRange (K₁ ∪ K₂) i j := by
   intro H1 H2

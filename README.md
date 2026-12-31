@@ -68,16 +68,17 @@ Thanks to the soundness theorem, this boils down to proving symbolic indistingui
 1. `Circuits.lean` – Defines circuits inductively. The main definitions are the `Circuit` type and the `evalCircuit` function.
 2. `GarblingDef.lean` – Defines the garbling scheme. The main definitions are:
    * `Garble`: garbles the circuit,
+   * `nandRow`, `nandTable`, `garbleNand`: the single-NAND helpers from Figure 7,
    * `GEval`: evaluates the garbled circuit symbolically.
-3. `Simulation.lean` – Defines the simulation procedure (`SimulateG`), used to establish the security of garbling.
+3. `Simulate.lean` – Defines the simulation procedure (`SimulateG`), used to establish the security of garbling.
 4. `Security.lean` – Proves the security of the garbling scheme. Thanks to the soundness theorem, the main goal here is to prove symbolic indistinguishability. The main lemma is `garblingSecure`.
 5. `Correctness.lean` – Proves the correctness of the garbling scheme at the symbolic level. The main lemma is `garbleCorrect`.
 
 The proof of symbolic security depends on the results from  `SymbolicHiding/` submodule:
 
-* `GarbleProof.lean` characterizes the output of `adversaryKeys garbledCircuit`.
-* `GarbleHole.lean` characterizes the output of `adversaryView garbledCircuit`.
-* `SimulateProof.lean` analogous to `GarbleProof.lean` and `GarbleHole.lean`, but for the simulated garbled circuit.
+* `GarbleProof.lean` defines `realKeys` (Figure 14) and proves `adversaryKeysGarble`. The lemmas `gb_lemma_next_wire` and `gb_lemma` follow the naming in Section 3.4.3.
+* `GarbleHole.lean` characterizes the output of `adversaryView garbledCircuit`, using the Figure 15 helpers `nandRowView` and `garbleNandView`.
+* `SimulateProof.lean` proves the analogous results for the simulated garbled circuit, including `adversaryKeysSimulate` for the explicit `simulatedKeys` set. `Simulate.lean` defines `simulateNand`, `simulateNandView`, and `simulatedKeys`.
 * `GarbleHoleBitSwap.lean` constructs explicitly a variable renaming maps from the actual garbled circuit to the simulated one.
 
 ## Bibliography

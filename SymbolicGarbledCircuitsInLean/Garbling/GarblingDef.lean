@@ -67,11 +67,55 @@ def getFreshLabel : StateM ℕ ℕ := do
   pure n
 
 
+@[simp]
+def wireInfoShape := (Shape.PairS Shape.BitS Shape.KeyS)
+
+@[simp]
+def inputTokenType := Expression wireInfoShape
+
+def negatedBit (n : ℕ) (b : Bool) : BitExpr :=
+  if b then BitExpr.Not (BitExpr.VarB n) else BitExpr.VarB n
+
+def makeEntryForWire (n : ℕ) (truth : Bool) : inputTokenType :=
+  Expression.Pair (Expression.BitE (negatedBit n truth)) (makeKey n truth)
+
 def gb_entry (kl₀ kr₀ kht : Expression Shape.KeyS) (Bh : BitExpr) :=
   Expression.Enc kl₀ (Expression.Enc kr₀ (Expression.Pair (Expression.BitE Bh) kht))
 
+/-- A NAND row encrypted under the two input keys (Figure 7). -/
+def nandRow (l r : ℕ) (x y : Bool) (token : inputTokenType) :=
+  Expression.Enc (makeKey l x) (Expression.Enc (makeKey r y) token)
+
+/-- Arrange four NAND rows using the input mask bits (Figure 7). -/
+def nandTable (l r : ℕ)
+    (ff ft tf tt : Expression (Shape.EncS (Shape.EncS wireInfoShape))) :=
+  Expression.Perm (Expression.BitE (BitExpr.VarB l))
+    (Expression.Perm (Expression.BitE (BitExpr.VarB r)) ff ft)
+    (Expression.Perm (Expression.BitE (BitExpr.VarB r)) tf tt)
+
+/-- The real NAND table for input wires `l`, `r` and output wire `h` (Figure 7). -/
+def garbleNand (l r h : ℕ) :=
+  let row := fun x y => nandRow l r x y (makeEntryForWire h (!(x && y)))
+  nandTable l r (row false false) (row false true) (row true false) (row true true)
+
+-- Keep the expanded row form available to the existing symbolic proofs.
+@[simp]
+lemma garbleNand_eq (l r h : ℕ) :
+    garbleNand l r h =
+      Expression.Perm (Expression.BitE (BitExpr.VarB l))
+        (Expression.Perm (Expression.BitE (BitExpr.VarB r))
+          (gb_entry (makeKey l false) (makeKey r false) (Expression.VarK (makeKeyLabel h true))
+            (BitExpr.Not (BitExpr.VarB h)))
+          (gb_entry (makeKey l false) (makeKey r true) (Expression.VarK (makeKeyLabel h true))
+            (BitExpr.Not (BitExpr.VarB h))))
+        (Expression.Perm (Expression.BitE (BitExpr.VarB r))
+          (gb_entry (makeKey l true) (makeKey r false) (Expression.VarK (makeKeyLabel h true))
+            (BitExpr.Not (BitExpr.VarB h)))
+          (gb_entry (makeKey l true) (makeKey r true) (Expression.VarK (makeKeyLabel h false))
+            (BitExpr.VarB h))) := rfl
+
 -- Next, we define a function that garbles the given circuit.
--- We need the monad to generate fresh labels.
+-- The counter explicitly tracks the next unused wire number.
 def gb :  {input output : WireBundle} ->
   (c : Circuit input output)  -> (inlbl : labelType input) -> (ctr : ℕ) -> ((Expression (garbledShape c)) × (labelType output) × ℕ)
 | .(WireBundle.PairB _ _), .(WireBundle.PairB _ _), Circuit.SwapC _ _, (i1, i2), ctr => (Expression.Eps, (i2, i1), ctr)
@@ -87,17 +131,7 @@ def gb :  {input output : WireBundle} ->
   let (c₂', b'', ctr₂) := gb c₂ b' ctr₁
   (Expression.Pair c₁' c₂', b'', ctr₂)
 | _, _, Circuit.NandC, (nl, nr), ctr =>
-  let Bh := BitExpr.VarB ctr
-  let khf := Expression.VarK (makeKeyLabel ctr false)
-  let kht := Expression.VarK (makeKeyLabel ctr true)
-  let c00 := gb_entry (makeKey nl false) (makeKey nr false) kht (BitExpr.Not Bh)
-  let c01 := gb_entry (makeKey nl false) (makeKey nr true) kht (BitExpr.Not Bh)
-  let c10 := gb_entry (makeKey nl true) (makeKey nr false) kht (BitExpr.Not Bh)
-  let c11 := gb_entry (makeKey nl true) (makeKey nr true) khf (Bh)
-  let bl := Expression.BitE (BitExpr.VarB nl)
-  let br := Expression.BitE (BitExpr.VarB nr)
-  let c := Expression.Perm bl (Expression.Perm br c00 c01) (Expression.Perm br c10 c11)
-  (c, ctr, ctr+1)
+  (garbleNand nl nr ctr, ctr, ctr + 1)
 
 
 -- The function Label(s) from the paper.
@@ -111,12 +145,6 @@ def makeLabelExp : (input : WireBundle) -> (i : ℕ) -> labelType input × ℕ
 
 -- Each input wire should be 'encoded', i.e.
 -- for each wire we should have one bit and one key.
-
-@[simp]
-def wireInfoShape := (Shape.PairS Shape.BitS Shape.KeyS)
-
-@[simp]
-def inputTokenType := Expression wireInfoShape
 
 -- projection scheme generates a pair of values for each wire
 @[simp]
@@ -135,22 +163,16 @@ def encodedLabelToExpr : {bundle : WireBundle} -> encodedLabelType bundle -> Exp
 | o, x => x
 | (_, _), (l1, l2) => Expression.Pair (encodedLabelToExpr l1) (encodedLabelToExpr l2)
 
-def negatedBit (n : ℕ) (b : Bool) : BitExpr :=
-  if b then BitExpr.Not (BitExpr.VarB n) else BitExpr.VarB n
-
-def makeEntryForWire (n : ℕ) (truth : Bool) : inputTokenType :=
-  Expression.Pair (Expression.BitE (negatedBit n truth)) (makeKey n truth)
-
--- in projective scheme, garbling generate pair of values for every input wire
+-- Store the false token first and the true token second, as in Section 3.3.3.
 def gInputToProjection :  {bundle : WireBundle} -> labelType bundle -> projectionLabelType bundle
-| o, n => (makeEntryForWire n true, makeEntryForWire n false)
+| o, n => (makeEntryForWire n false, makeEntryForWire n true)
 | (_, _), (l1, l2) => (gInputToProjection l1, gInputToProjection l2)
 
 -- projection is done by choosing one entry for each input wire
 def makeProjection : {bundle : WireBundle} -> projectionLabelType bundle -> (bundleBool bundle) -> encodedLabelType bundle
 | o, (a,b), truth =>
   let t : Bool := truth
-  if t then a else b
+  if t then b else a
 | (_, _), (l1, l2), (t1, t2) => (makeProjection l1 t1, makeProjection l2 t2)
 
 

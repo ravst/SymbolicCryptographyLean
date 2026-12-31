@@ -166,3 +166,6 @@ lemma IndistinguishabilityByReduction {X : ℕ -> Type} {I : Type} {Spec : ℕ -
       rw [compositionSemantics]
     apply Hind
     apply HisPoly <;> assumption
+
+/-- The name used for this lemma in Section 4.2.3 of the paper. -/
+alias reduction := IndistinguishabilityByReduction

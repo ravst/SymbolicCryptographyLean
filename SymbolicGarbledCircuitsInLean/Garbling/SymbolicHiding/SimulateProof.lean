@@ -237,6 +237,7 @@ def simHoleCorrect {input output : WireBundle} (c : Circuit input output) (inlbl
   case NandC =>
     intro Hkey Hinlbl
     simp [inputLessThen] at Hinlbl
+    simp only [sim, simHole, simulateNand_eq, simulateNandView_eq]
     repeat rw [hideEncryptedPush]
     repeat rw [makeHoleEntryCorrect (fun _ => false) (i+1)] <;> (
         (try assumption)
@@ -430,6 +431,20 @@ def simFixLemma : forall
     · omega
     · omega
 
+
+/-- Every simulated key-recovery fixpoint is the explicit set in Figure 14. -/
+theorem simulatedKeysOfFixpoint {input output : WireBundle} (c : Circuit input output)
+    (y : bundleBool output) (keys : Finset (Expression Shape.KeyS))
+    (hfix : keyRecovery (SimulateG c y) keys = keys) :
+    keys = simulatedKeys c := by
+  have h := simFixLemma c y keys hfix
+  exact keysEqImage h.1 h.2
+
+/-- The simulated-garbling key formula stated in Section 3.4.1. -/
+theorem adversaryKeysSimulate {input output : WireBundle} (c : Circuit input output)
+    (y : bundleBool output) :
+    adversaryKeys (SimulateG c y) = simulatedKeys c :=
+  simulatedKeysOfFixpoint c y _ (adversaryKeysIsFix _)
 
 def simulateExprHoleCorrect {inputBundle outputBundle : WireBundle} (c : Circuit inputBundle outputBundle) (outputVal : bundleBool outputBundle) (keys : Finset (Expression Shape.KeyS)) :
   let (_inlbl, _im) := makeLabelExp inputBundle 0

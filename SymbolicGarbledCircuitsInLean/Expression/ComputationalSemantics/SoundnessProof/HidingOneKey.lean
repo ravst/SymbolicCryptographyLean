@@ -347,6 +347,9 @@ def reductionHidingOneKey (enc : encryptionScheme) {shape : Shape} (e : Expressi
       let out <- reductionToOracle (enc κ) (extendFin ones kVars) (extendFin false bVars) e key₀
       return out
 
+/-- The name used for this reduction in Figure 19 of the paper. -/
+alias removeOneKeyReduction := reductionHidingOneKey
+
 lemma reductionToOracleEqInner (way : Side) (key₀ : ℕ) (enc : encryptionScheme)
   {shape : Shape} (e : Expression shape):
     OracleComp.simulateQ (addRandom ((seededIndCpaOracleImpl way enc).queryImpl κ seed))

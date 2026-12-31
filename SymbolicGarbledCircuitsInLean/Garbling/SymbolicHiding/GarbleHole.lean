@@ -16,6 +16,38 @@ def makeHoleEntry (b1 b2 : Bool) (kl kr kht: Expression Shape.KeyS) (B : BitExpr
 
 
 
+/-- A row viewed with only the keys matching the two wire values (Figure 15). -/
+def nandRowView (l r : ℕ) (a b vl vr : Bool) (token : inputTokenType) :
+    Expression (Shape.EncS (Shape.EncS wireInfoShape)) :=
+  if a != vl then Expression.Hidden (makeKey l a)
+  else Expression.Enc (makeKey l a)
+    (if b != vr then Expression.Hidden (makeKey r b)
+     else Expression.Enc (makeKey r b) token)
+
+/-- The real NAND adversary view for a complete wire valuation (Figure 15). -/
+def garbleNandView (values : ℕ → Bool) (l r h : ℕ) :=
+  let row := fun a b =>
+    nandRowView l r a b (values l) (values r) (makeEntryForWire h (!(a && b)))
+  nandTable l r (row false false) (row false true) (row true false) (row true true)
+
+@[simp]
+lemma garbleNandView_eq (values : ℕ → Bool) (l r h : ℕ) :
+    garbleNandView values l r h =
+      Expression.Perm (Expression.BitE (BitExpr.VarB l))
+        (Expression.Perm (Expression.BitE (BitExpr.VarB r))
+          (makeHoleEntry (!(values l)) (!(values r)) (makeKey l false) (makeKey r false)
+            (makeKey h true) (BitExpr.Not (BitExpr.VarB h)))
+          (makeHoleEntry (!(values l)) (values r) (makeKey l false) (makeKey r true)
+            (makeKey h true) (BitExpr.Not (BitExpr.VarB h))))
+        (Expression.Perm (Expression.BitE (BitExpr.VarB r))
+          (makeHoleEntry (values l) (!(values r)) (makeKey l true) (makeKey r false)
+            (makeKey h true) (BitExpr.Not (BitExpr.VarB h)))
+          (makeHoleEntry (values l) (values r) (makeKey l true) (makeKey r true)
+            (makeKey h false) (BitExpr.VarB h))) := by
+  cases hl : values l <;> cases hr : values r <;>
+    simp [garbleNandView, nandTable, nandRowView, makeEntryForWire, negatedBit,
+      makeHoleEntry, hl, hr]
+
 def gbHole :  {input output : WireBundle} -> (f : ℕ -> Bool) -> (c : Circuit input output)  -> (inlbl : labelType input) -> (i : ℕ)  -> ((Expression (garbledShape c)) × (labelType output) × ℕ)
 | .(WireBundle.PairB _ _), .(WireBundle.PairB _ _), _, Circuit.SwapC _ _, (i1, i2), i =>
   (Expression.Eps, (i2, i1), i)
@@ -32,18 +64,8 @@ def gbHole :  {input output : WireBundle} -> (f : ℕ -> Bool) -> (c : Circuit i
   let (c₂', b'', i2) := gbHole f c2 b' i1
   (Expression.Pair c₁' c₂', b'', i2)
 | _, _, f, Circuit.NandC, (nl, nr), i =>
-  let h := i
-  let Bh := BitExpr.VarB h
-  let khf := makeKey h false
-  let kht := makeKey h true
-  let c00 := makeHoleEntry (not (f nl)) (not (f nr)) (makeKey nl false) (makeKey nr false) kht (BitExpr.Not Bh)
-  let c01 := makeHoleEntry (not (f nl)) ((f nr)) (makeKey nl false) (makeKey nr true) kht (BitExpr.Not Bh)
-  let c10 := makeHoleEntry ((f nl)) (not (f nr)) (makeKey nl true) (makeKey nr false) kht (BitExpr.Not Bh)
-  let c11 := makeHoleEntry ((f nl)) ((f nr)) (makeKey nl true) (makeKey nr true) khf (Bh)
-  let bl := Expression.BitE (BitExpr.VarB nl)
-  let br := Expression.BitE (BitExpr.VarB nr)
-  let c := Expression.Perm bl (Expression.Perm br c00 c01) (Expression.Perm br c10 c11)
-  (c, h, i+1)
+  (garbleNandView f nl nr i, i, i + 1)
+
 
 def eval_gbHole_i : forall {input output : WireBundle} (f₁ f₂ : ℕ -> Bool) (c : Circuit input output) (inlbl : labelType input) (i : ℕ),
   (evalTotal c inlbl f₁ i).2 = (gbHole f₂ c inlbl i).2 := by
@@ -95,6 +117,7 @@ def gbHoleCorrect {input output : WireBundle} (f : ℕ -> Bool) (c : Circuit inp
     intro Hkey Hinlbl
     simp [inputLessThen] at Hinlbl
     have ⟨_Hinlbl1, _Hinlbl2⟩ := Hinlbl
+    simp only [gb, gbHole, garbleNand_eq, garbleNandView_eq]
     -- repeat rw [toExpressionPush]
     repeat rw [hideEncryptedPush]
     repeat rw [makeHoleEntryCorrect f (i+1)] <;> (
